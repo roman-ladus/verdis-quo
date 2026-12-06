@@ -1020,9 +1020,23 @@ function alienGlyphs_unused(id,text){
     ox+=g.w+1;}
 }
 
-let lastDraw=0;
-function frame(now){
-  requestAnimationFrame(frame);
+let lastDraw=0,fence=null,fenceT=0,gpuMs=16,octDrop=0,slowT=0,fastT=0;
+// keep at most one frame queued on the GPU so the browser never chokes
+function gpuBusy(now){
+  if(!fence)return false;
+  const st=gl.clientWaitSync(fence,0,0);
+  if(st===gl.TIMEOUT_EXPIRED){if(now-fenceT<1500)return true;}
+  gl.deleteSync(fence);fence=null;gpuMs=gpuMs*.85+Math.min(400,now-fenceT)*.15;return false;
+}
+function adaptDetail(dt){
+  if(!started||menuOpen)return;
+  if(gpuMs>40){slowT+=dt;fastT=0;if(slowT>.8&&octDrop<7){octDrop++;slowT=0;}}
+  else if(gpuMs<20){fastT+=dt;slowT=0;if(fastT>4&&octDrop>0){octDrop--;fastT=0;}}
+  else{slowT=0;fastT=0;}
+}
+function frame(now,manual){
+  if(!manual)requestAnimationFrame(frame);
+  if(gpuBusy(now))return;
   if((!started||menuOpen)&&now-lastDraw<80)return;
   lastDraw=now;
   if(last===null)last=now;const dt=menuOpen?0:clamp((now-last)/1000,0,.05);last=now;T+=dt;
@@ -1158,7 +1172,7 @@ function frame(now){
   gl.uniform3fv(u.uCR,cR);gl.uniform3fv(u.uCU,cU);gl.uniform3fv(u.uCF,cF);gl.uniform3fv(u.uSun,shipL);gl.uniform3fv(u.uLd,uLd);gl.uniform3fv(u.uLc,uLc);
   gl.uniform3fv(u.uShipP,so);gl.uniform3fv(u.uBnc,bnc);gl.uniform3fv(u.uBncD,bncD);
   gl.uniformMatrix3fv(u.uShipM,false,[...pR,...pU,...S.F]);
-  gl.uniform1i(u.uN,vis.length);gl.uniform1f(u.uOctMax,[8,11,14][CFG.quality]);
+  gl.uniform1i(u.uN,vis.length);gl.uniform1f(u.uOctMax,Math.max(3,[8,11,14][CFG.quality]-octDrop));
   gl.uniform4fv(u.uPl,uPl);gl.uniform4fv(u.uPp,uPp);gl.uniform4fv(u.uPa,uPa);gl.uniform4fv(u.uPv,uPv);
   gl.uniform3fv(u.uC1,uC1);gl.uniform3fv(u.uC2,uC2);gl.uniform3fv(u.uC3,uC3);gl.uniform3fv(u.uAt,uAt);gl.uniform1fv(u.uF,uF);gl.uniform1fv(u.uK,uK);
   {let ai=-1,up=[0,1,0],ck=1,ak=1,day=0,ac=[0,0,0];
@@ -1197,6 +1211,7 @@ function frame(now){
   gl.useProgram(PP.p);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
   gl.uniform1i(PP.u.uT,0);gl.uniform1f(PP.u.uPix,pix);gl.uniform1f(PP.u.uLv,14);gl.uniform1f(PP.u.uDith,CFG.dither?1:0);gl.uniform1f(PP.u.uLens,0);gl.uniform2f(PP.u.uRes,W,Hh);gl.uniform2f(PP.u.uLow,lowW,lowH);
   gl.bindVertexArray(vaoQ);gl.drawArrays(gl.TRIANGLES,0,3);
+  fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);fenceT=performance.now();gl.flush();adaptDetail(dt);
 
   // ---- HUD / audio ----
   hudT+=dt;
@@ -1374,6 +1389,7 @@ const Music=(()=>{
       try{const b=A.createBuffer(1,1,22050),src=A.createBufferSource();src.buffer=b;src.connect(A.destination);src.start(0);}catch(_){}
       if(!silentEl){silentEl=new Audio('data:audio/wav;base64,UklGRvQHAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YdAHAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==');silentEl.loop=true;silentEl.setAttribute('playsinline','');}
       silentEl.play().catch(()=>{});},
+    prepare(){if(!A){try{init();}catch(e){console.warn(e);}}},
     start(){if(on)return false;on=true;if(!A)init();A.resume();nextT=A.currentTime+.2;this.unlock();
       master.gain.setTargetAtTime(.85,A.currentTime,1.5);timer=setInterval(tick,40);
       document.addEventListener('visibilitychange',()=>{if(document.hidden)A.suspend();else{A.resume();nextT=A.currentTime+.1;silentEl&&silentEl.play().catch(()=>{});}});return true;},
@@ -1483,8 +1499,14 @@ async function boot(){
     const KS=KC;let n=0,tot=(2*KS+1)**3;
     for(let a=-KS;a<=KS;a++){for(let b=-KS;b<=KS;b++)for(let c=-KS;c<=KS;c++){cellObjs(a,b,c);n++;}
       prog_(.45+.4*n/tot,'Charting nearby systems…');await nextFrame();}
-    prog_(.9,'Warming up…');await nextFrame();
-    frame(performance.now());
+    prog_(.82,'Tuning synthesizers…');await nextFrame();Music.prepare();
+    prog_(.88,'Warming up GPU…');await nextFrame();
+    // render real frames behind the loader until the GPU settles, measuring cost
+    for(let w=0;w<10;w++){lastDraw=0;frame(performance.now(),true);
+      const t0=performance.now();while(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED&&performance.now()-t0<2000)await new Promise(r=>setTimeout(r,8));
+      gpuBusy(performance.now());prog_(.88+.1*w/10,'Warming up GPU…');await nextFrame();}
+    if(gpuMs>45)octDrop=Math.min(7,Math.round((gpuMs-30)/12));
+    requestAnimationFrame(frame);
     prog_(1,'Ready');await nextFrame();
     el('loading').classList.add('gone');booted=true;el('title').focus();
   }catch(err){step.textContent='Could not start: '+err.message;console.error(err);}
